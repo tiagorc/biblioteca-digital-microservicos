@@ -1,0 +1,249 @@
+services:
+  postgres-identity:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: identity
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library
+    volumes:
+      - identity-db:/var/lib/postgresql/data
+      - ./databases/identity.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U library -d identity"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-catalog:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library
+    volumes:
+      - catalog-db:/var/lib/postgresql/data
+      - ./databases/catalog.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U library -d catalog"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-lending:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lending
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library
+    volumes:
+      - lending-db:/var/lib/postgresql/data
+      - ./databases/lending.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U library -d lending"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-engagement:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: engagement
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library
+    volumes:
+      - engagement-db:/var/lib/postgresql/data
+      - ./databases/engagement.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U library -d engagement"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-reporting:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: reporting
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library
+    volumes:
+      - reporting-db:/var/lib/postgresql/data
+      - ./databases/reporting.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U library -d reporting"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: library
+      RABBITMQ_DEFAULT_PASS: library
+    ports:
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - recommendation-cache:/data
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: library
+      MINIO_ROOT_PASSWORD: library-secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - library-files:/data
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: gateway
+    environment:
+      PORT: 3000
+      IDENTITY_URL: http://identity:3000
+      CATALOG_URL: http://catalog:3000
+      LENDING_URL: http://lending:3000
+      ENGAGEMENT_URL: http://engagement:3000
+      RECOMMENDATION_URL: http://recommendation:3000
+      REPORTING_URL: http://reporting:3000
+    ports:
+      - "8080:3000"
+    depends_on:
+      - identity
+      - catalog
+      - lending
+      - engagement
+      - recommendation
+      - reporting
+
+  identity:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: identity
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://library:library@postgres-identity:5432/identity
+      JWT_SECRET: biblioteca-dev-secret
+    depends_on:
+      postgres-identity:
+        condition: service_healthy
+
+  catalog:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: catalog
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://library:library@postgres-catalog:5432/catalog
+      RABBITMQ_URL: amqp://library:library@rabbitmq
+      JWT_SECRET: biblioteca-dev-secret
+    depends_on:
+      postgres-catalog:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  lending:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: lending
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://library:library@postgres-lending:5432/lending
+      RABBITMQ_URL: amqp://library:library@rabbitmq
+      CATALOG_URL: http://catalog:3000
+      JWT_SECRET: biblioteca-dev-secret
+    depends_on:
+      postgres-lending:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  engagement:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: engagement
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://library:library@postgres-engagement:5432/engagement
+      RABBITMQ_URL: amqp://library:library@rabbitmq
+      JWT_SECRET: biblioteca-dev-secret
+    depends_on:
+      postgres-engagement:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  recommendation:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: recommendation
+    environment:
+      PORT: 3000
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://library:library@rabbitmq
+      CATALOG_URL: http://catalog:3000
+    depends_on:
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  notification:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: notification
+    environment:
+      RABBITMQ_URL: amqp://library:library@rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  reporting:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PATH: reporting
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://library:library@postgres-reporting:5432/reporting
+      RABBITMQ_URL: amqp://library:library@rabbitmq
+    depends_on:
+      postgres-reporting:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  identity-db:
+  catalog-db:
+  lending-db:
+  engagement-db:
+  reporting-db:
+  recommendation-cache:
+  library-files:

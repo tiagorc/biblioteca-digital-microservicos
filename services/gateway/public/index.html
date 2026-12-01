@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Biblioteca Digital</title>
+  <style>
+    body { max-width: 980px; margin: 32px auto; padding: 0 16px; font-family: Arial, sans-serif; color: #172033; }
+    h1 { color: #2d5b88; }
+    section { border: 1px solid #dbe3ec; border-radius: 10px; padding: 16px; margin: 16px 0; }
+    input, button { padding: 8px; margin: 4px 2px; }
+    button { background: #2d5b88; color: white; border: 0; border-radius: 5px; cursor: pointer; }
+    pre { background: #f4f7fa; padding: 12px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>Biblioteca Digital</h1>
+  <p>Interface demonstrativa para os microsservicos. A API completa esta disponivel pelo API Gateway.</p>
+
+  <section>
+    <h2>Catalogo</h2>
+    <input id="search" placeholder="Titulo, autor ou categoria">
+    <button onclick="searchBooks()">Pesquisar</button>
+    <pre id="books">Clique em pesquisar...</pre>
+  </section>
+
+  <section>
+    <h2>Cadastro</h2>
+    <input id="name" placeholder="Nome">
+    <input id="email" placeholder="E-mail">
+    <input id="password" type="password" placeholder="Senha">
+    <button onclick="register()">Registrar</button>
+    <button onclick="login()">Fazer login</button>
+    <pre id="identity"></pre>
+  </section>
+
+  <section>
+    <h2>Emprestimo</h2>
+    <input id="token" placeholder="Token JWT">
+    <input id="userId" type="number" placeholder="ID do usuario">
+    <input id="bookId" type="number" placeholder="ID do livro">
+    <button onclick="createLoan()">Criar emprestimo</button>
+    <pre id="loan"></pre>
+  </section>
+
+  <section>
+    <h2>Relatorios</h2>
+    <button onclick="loadSummary()">Atualizar resumo</button>
+    <pre id="summary"></pre>
+  </section>
+
+  <script>
+    async function call(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) throw data;
+      return data;
+    }
+    async function searchBooks() {
+      const search = document.getElementById("search").value;
+      const data = await call(`/api/catalog/books${search ? "?search=" + encodeURIComponent(search) : ""}`);
+      document.getElementById("books").textContent = JSON.stringify(data, null, 2);
+    }
+    async function register() {
+      try {
+        const data = await call("/api/identity/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("name").value,
+            email: document.getElementById("email").value,
+            password: document.getElementById("password").value
+          })
+        });
+        document.getElementById("identity").textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        document.getElementById("identity").textContent = JSON.stringify(error, null, 2);
+      }
+    }
+    async function login() {
+      try {
+        const data = await call("/api/identity/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: document.getElementById("email").value,
+            password: document.getElementById("password").value
+          })
+        });
+        document.getElementById("token").value = data.token;
+        document.getElementById("identity").textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        document.getElementById("identity").textContent = JSON.stringify(error, null, 2);
+      }
+    }
+    async function createLoan() {
+      try {
+        const data = await call("/api/lending/loans", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + document.getElementById("token").value
+          },
+          body: JSON.stringify({
+            user_id: Number(document.getElementById("userId").value),
+            book_id: Number(document.getElementById("bookId").value)
+          })
+        });
+        document.getElementById("loan").textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        document.getElementById("loan").textContent = JSON.stringify(error, null, 2);
+      }
+    }
+    async function loadSummary() {
+      const data = await call("/api/reporting/summary");
+      document.getElementById("summary").textContent = JSON.stringify(data, null, 2);
+    }
+  </script>
+</body>
+</html>

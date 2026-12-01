@@ -1,0 +1,22 @@
+{
+  "name": "biblioteca-digital",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "services/*"
+  ],
+  "scripts": {
+    "start": "docker compose up --build",
+    "down": "docker compose down",
+    "test": "node --test tests/*.test.js",
+    "check": "npm test"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.9",
+    "axios": "^1.13.2",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.16.3",
+    "redis": "^5.10.0"
+  }
+}
